@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:5px;font-family:"Segoe UI",system-ui,sans-serif;color:#0a2540}
+    .layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:24px;align-items:start}
+    #map{height:550px;min-width:0;border:8px solid #fff;border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.1);z-index:1;background:#eaf4ff}
+    .card{background:#fff;padding:28px;border-radius:25px;box-shadow:0 10px 30px rgba(0,0,0,.05);border:1px solid #f0f0f0;min-height:180px}
+    .card h2{font-size:1.45rem;margin:0 0 6px;color:#0a2540}.instruction{color:#94a3b8;font-size:.9rem;line-height:1.5;margin:0}
+    hr{margin:20px 0;border:0;border-top:1px solid #eee}
+    #info-content{display:none}.metric{padding:17px 18px;border-radius:15px;margin-bottom:14px;background:#f8fafc}
+    .metric.available{background:#e8fff4;border-left:5px solid #1bbf73}.metric.util{background:#fff5dc;margin-bottom:0}
+    .metric-label{display:block;font-size:.72rem;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+    .available .metric-label{color:#16a34a}.util .metric-label{color:#b45309}
+    .big{font-size:1.8rem;color:#0a2540;font-weight:700}.medium{font-size:1.4rem;color:#0a2540;font-weight:700}
+    #coords{margin:18px 0 0;font-size:.78rem;color:#94a3b8;font-family:ui-monospace,monospace}
+    #reserve{display:block;margin-top:23px;padding:14px 16px;background:#1bbf73;color:#fff;text-align:center;border-radius:12px;font-weight:650;text-decoration:none;transition:background .2s,transform .2s;cursor:pointer;border:0;width:100%;font-size:14px}
+    #reserve:hover{background:#16a34a;transform:translateY(-1px)}
+    @media(max-width:700px){.layout{grid-template-columns:1fr}#map{height:430px}.card{min-height:0}}
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div id="map" aria-label="Map of nearby bicycle hubs"></div>
+    <aside class="card">
+      <h2 id="st-name">Detecting Location...</h2>
+      <p id="st-instruction" class="instruction">Please allow location access to see nearby hubs.</p>
+      <hr>
+      <div id="info-content">
+        <div class="metric available"><span class="metric-label">Available Bikes</span><b id="st-avail" class="big">-</b></div>
+        <div class="metric"><span class="metric-label">Total Capacity</span><b id="st-cap" class="medium">-</b></div>
+        <div class="metric util"><span class="metric-label">Utilization Rate</span><b id="st-util" class="medium">-%</b></div>
+        <p id="st-coords">Coordinates: -</p>
+        <button id="reserve" type="button">Reserve a Bike Now</button>
+      </div>
+    </aside>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const send=(type,data={})=>window.parent.postMessage({isStreamlitMessage:true,type,...data},"*");
+    const map=L.map("map").setView([20,0],2);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
+    const stations=[];let selectedStation=null;
+    function chooseStation(station){
+      selectedStation=station;
+      document.getElementById("info-content").style.display="block";
+      document.getElementById("st-instruction").style.display="none";
+      document.getElementById("st-name").textContent=station.name;
+      document.getElementById("st-avail").textContent=station.avail;
+      document.getElementById("st-cap").textContent=station.cap;
+      document.getElementById("st-util").textContent=Math.round((station.avail/station.cap)*100)+"%";
+      document.getElementById("st-coords").textContent=`Coordinates: ${station.lat.toFixed(4)}, ${station.lng.toFixed(4)}`;
+    }
+    function loadNearbyStations(userLat,userLng){
+      const nearby=[
+        {name:"Downtown Hub",lat:userLat+.003,lng:userLng+.002,avail:14,cap:20},
+        {name:"Eastside Station",lat:userLat-.002,lng:userLng+.004,avail:5,cap:25},
+        {name:"University Circle",lat:userLat+.005,lng:userLng-.003,avail:19,cap:30}
+      ];
+      nearby.forEach(station=>{
+        const marker=L.circleMarker([station.lat,station.lng],{radius:12,fillColor:"#1bbf73",color:"white",weight:3,fillOpacity:.9}).addTo(map);
+        marker.on("click",()=>chooseStation(station));stations.push(marker);
+      });
+    }
+    document.getElementById("reserve").addEventListener("click",()=>{
+      if(selectedStation)send("streamlit:setComponentValue",{dataType:"json",value:{action:"reserve",station:selectedStation.name,request_id:Date.now()}});
+    });
+    const layout=document.querySelector(".layout");
+    function fitFrame(){
+      const height=Math.ceil(layout.getBoundingClientRect().height+25);
+      send("streamlit:setFrameHeight",{height:Math.max(635,height)});
+      setTimeout(()=>map.invalidateSize(),80);
+    }
+    send("streamlit:componentReady",{apiVersion:1});send("streamlit:setFrameHeight",{height:635});
+    new ResizeObserver(fitFrame).observe(layout);
+    window.addEventListener("load",fitFrame);
+    setTimeout(fitFrame,250);
+    if(navigator.geolocation){
+      navigator.geolocation.getCurrentPosition(position=>{
+        const {latitude,longitude}=position.coords;map.setView([latitude,longitude],15);
+        setTimeout(()=>map.invalidateSize(),500);
+        L.marker([latitude,longitude]).addTo(map).bindPopup("<b>Your Location</b>").openPopup();
+        document.getElementById("st-name").textContent="Select a station";
+        loadNearbyStations(latitude,longitude);
+      },()=>{document.getElementById("st-name").textContent="Location Denied";},{enableHighAccuracy:false,timeout:12000,maximumAge:300000});
+    }else{document.getElementById("st-name").textContent="Location Unavailable";}
+  </script>
+</body>
+</html>

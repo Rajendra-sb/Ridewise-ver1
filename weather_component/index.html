@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#18352d}
+    button{border:0;border-radius:999px;background:#0a2540;color:#fff;padding:11px 18px;font:600 14px system-ui;cursor:pointer}
+    button:disabled{opacity:.62;cursor:wait}.hint{margin:8px 0 0;color:#65736b;font-size:12px;min-height:18px}
+  </style>
+</head>
+<body>
+  <button id="fetch" type="button">⌖ &nbsp; Fetch weather from my location</button>
+  <p class="hint" id="hint" aria-live="polite">Your browser will ask to use your location.</p>
+  <script>
+    const send = (type, data = {}) => window.parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
+    const button = document.getElementById("fetch");
+    const hint = document.getElementById("hint");
+    send("streamlit:componentReady", {apiVersion: 1});
+    send("streamlit:setFrameHeight", {height: 84});
+    button.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        send("streamlit:setComponentValue", {dataType: "json", value: {request_id: Date.now(), error: "This browser does not provide location access."}});
+        return;
+      }
+      button.disabled = true;
+      hint.textContent = "Finding your location…";
+      navigator.geolocation.getCurrentPosition(
+        ({coords}) => {
+          hint.textContent = "Fetching current conditions for your location…";
+          send("streamlit:setComponentValue", {dataType: "json", value: {request_id: Date.now(), latitude: coords.latitude, longitude: coords.longitude}});
+        },
+        (error) => {
+          const message = error.code === 1 ? "Location permission was denied. Allow it in your browser and try again." : error.code === 3 ? "Location lookup timed out. Please try again." : "Could not find your location. Please try again.";
+          hint.textContent = message;
+          button.disabled = false;
+          send("streamlit:setComponentValue", {dataType: "json", value: {request_id: Date.now(), error: message}});
+        },
+        {enableHighAccuracy: false, timeout: 12000, maximumAge: 300000}
+      );
+    });
+    window.addEventListener("message", (event) => {
+      if (event.data?.type === "streamlit:render") {
+        button.disabled = false;
+        hint.textContent = "Your browser will ask to use your location.";
+      }
+    });
+  </script>
+</body>
+</html>
